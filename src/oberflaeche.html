@@ -7707,6 +7707,274 @@ document.addEventListener("click", ev=>{
 
 zeichne();
 
+/* ================= Teamspiel in der Übungsphase (seit 02.12.2026) =================
+   Vorbild ist das Good Behavior Game. Jede Tischreihe ist ein Team, jede Störung
+   in der Spielphase ein Strich für die Reihe, in der das Kind sitzt. Jedes Team,
+   das höchstens die Grenze erreicht, hat die Runde geschafft.
+
+   Notiert wird wie immer: Kind antippen, "Störung". Läuft eine Runde, bekommt
+   die Störung zusätzlich Runde und Reihe mit - dieselbe Notiz zählt also für
+   das Team und für die Mitarbeit, ohne zweiten Tipp. Wer in einer Runde schon
+   zwei Striche hat, spielt allein weiter (MerkrTeamspiel.PRO_KIND).
+
+   Für den Beamer gibt es eine Klassenansicht: drei Spalten, Striche, Grenze,
+   keine Namen. Dort lassen sich auch Striche für eine ganze Reihe vergeben,
+   wenn niemand Einzelnes gemeint ist. */
+
+(function teamStil(){
+  if (document.getElementById("teamStil")) return;
+  const s = document.createElement("style");
+  s.id = "teamStil";
+  s.textContent =
+    ".teamleiste{display:flex; gap:10px; align-items:stretch; margin-bottom:12px; flex-wrap:wrap;}"+
+    ".teamkarte{flex:1; min-width:150px; background:var(--karte); border-radius:var(--radius); box-shadow:var(--schatten);"+
+      "padding:10px 12px; display:flex; align-items:center; gap:10px; border:2px solid transparent;}"+
+    ".teamkarte.drueber{border-color:var(--rot);}"+
+    ".teamkarte .tname{font-weight:800; font-size:14px;}"+
+    ".teamkarte .tzahl{font-size:26px; font-weight:900; line-height:1; margin-left:auto;}"+
+    ".teamkarte .tgrenze{font-size:12px; color:var(--text2);}"+
+    ".teamknoepfe{display:flex; flex-direction:column; gap:6px; justify-content:center;}"+
+    ".stile[data-tstriche]::before{content:attr(data-tstriche); position:absolute; top:-8px; right:-6px;"+
+      "background:var(--rot); color:#fff; font-size:11px; font-weight:800; border-radius:10px; padding:1px 7px;}"+
+    ".stile.allein{outline:2px dashed var(--rot); outline-offset:2px;}"+
+    ".grenzwahl{display:flex; align-items:center; gap:14px; margin:12px 0;}"+
+    ".grenzwahl b{font-size:28px; min-width:36px; text-align:center;}"+
+    "#teamBeamer{position:fixed; inset:0; z-index:75; background:var(--bg); display:none; padding:28px 28px 20px;}"+
+    "#teamBeamer.offen{display:flex; flex-direction:column;}"+
+    "#teamBeamer .bspalten{flex:1; display:flex; gap:22px;}"+
+    "#teamBeamer .bspalte{flex:1; background:var(--karte); border-radius:22px; box-shadow:var(--schatten);"+
+      "display:flex; flex-direction:column; align-items:center; padding:24px 16px 16px; border:4px solid transparent;}"+
+    "#teamBeamer .bspalte.drueber{border-color:var(--rot);}"+
+    "#teamBeamer .bspalte.geschafft{border-color:var(--s2);}"+
+    "#teamBeamer .bname{font-size:30px; font-weight:900;}"+
+    "#teamBeamer .bzahl{font-size:140px; font-weight:900; line-height:1.05; margin:10px 0 4px;}"+
+    "#teamBeamer .bgrenze{font-size:22px; color:var(--text2);}"+
+    "#teamBeamer .bstriche{display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin:18px 0; min-height:60px; max-width:90%;}"+
+    "#teamBeamer .bstriche i{width:12px; height:56px; border-radius:4px; background:var(--text);}"+
+    "#teamBeamer .bstriche i.ueber{background:var(--rot);}"+
+    "#teamBeamer .bergebnis{font-size:28px; font-weight:900; margin-top:auto;}"+
+    "#teamBeamer .bknoepfe{display:flex; gap:10px; margin-top:auto;}"+
+    "#teamBeamer .bknoepfe button{font-size:18px; min-height:52px; padding:0 22px;}"+
+    "#teamBeamer .bfuss{display:flex; justify-content:flex-end; gap:10px; margin-top:14px;}";
+  document.head.appendChild(s);
+})();
+
+function teamName(i){ return "Reihe " + (i + 1); }
+
+function teamStandAktuell(k){
+  if (!k) return null;
+  const stand = MerkrTeamspiel.standVon(k);
+  const runde = MerkrTeamspiel.laufendeRunde(stand);
+  return { stand: stand, runde: runde,
+    auswertung: runde ? MerkrTeamspiel.auswertung(runde, S.ereignisse) : null };
+}
+
+/** Die Reihe, in der ein Kind gerade sitzt, nach dem aktiven Sitzplan. */
+function teamVonSchueler(k, schuelerId){
+  const s = schuelerVon(schuelerId);
+  const pos = s && s.sitz ? s.sitz[sitzSchluessel(k)] : null;
+  return MerkrTeamspiel.teamVonPosition(pos || {x: 0}, RAUM, 112);
+}
+
+/* Eine Störung in der laufenden Runde trägt Runde und Reihe. Das Team steht am
+   Strich, nicht am Platz - wer später umgesetzt wird, nimmt nichts mit. */
+const addEreignisOhneTeam = addEreignis;
+addEreignis = function(schuelerId, kursId, typ, stufe, text){
+  const e = addEreignisOhneTeam(schuelerId, kursId, typ, stufe, text);
+  if (typ === "stoerung"){
+    const k = kursVon(kursId);
+    const runde = k ? MerkrTeamspiel.laufendeRunde(MerkrTeamspiel.standVon(k)) : null;
+    if (runde){ e.rundeId = runde.id; e.team = teamVonSchueler(k, schuelerId); speichern(); }
+  }
+  return e;
+};
+
+/* Im Popup sagt der Knopf, wohin der Strich geht. */
+const popupOhneTeam = popupSchuelerHtml;
+popupSchuelerHtml = function(schuelerId){
+  const html = popupOhneTeam(schuelerId);
+  const k = kursVon(R.kursId);
+  const t = teamStandAktuell(k);
+  if (!html || !t || !t.runde) return html;
+  const n = t.auswertung.jeKind[schuelerId] || 0;
+  const zusatz = n >= MerkrTeamspiel.PRO_KIND ? " · spielt allein" : " · Strich " + teamName(teamVonSchueler(k, schuelerId));
+  return html.replace('data-typ="stoerung">Störung</button>', 'data-typ="stoerung">Störung'+zusatz+'</button>');
+};
+
+function teamLeisteHtml(k, t){
+  let html = '<div class="teamleiste">';
+  t.auswertung.striche.forEach(function(n, i){
+    html += '<div class="teamkarte'+(n > t.runde.grenze ? ' drueber' : '')+'">'+
+      '<div><div class="tname">'+teamName(i)+'</div><div class="tgrenze">Grenze '+t.runde.grenze+'</div></div>'+
+      '<div class="tzahl">'+n+'</div>'+
+      '<button class="klein" data-a="teamStrich" data-id="'+i+'" title="Strich für die ganze Reihe">+1</button></div>';
+  });
+  html += '<div class="teamknoepfe">'+
+    '<button class="klein" data-a="teamBeamer">Klassenansicht</button>'+
+    '<button class="klein primar" data-a="teamEndeDialog">Runde beenden</button></div></div>';
+  return html;
+}
+
+const sitzplanOhneTeam = viewSitzplan;
+viewSitzplan = function(k){
+  let html = sitzplanOhneTeam(k);
+  const t = teamStandAktuell(k);
+  const marke = '<div id="sitzflaeche">';
+  if (!t || !t.runde || !html.includes(marke)) return html;
+  /* Striche je Kind an der Kachel, wer allein spielt, gestrichelt. */
+  for (const sid in t.auswertung.jeKind){
+    const n = t.auswertung.jeKind[sid];
+    const allein = n >= MerkrTeamspiel.PRO_KIND;
+    html = html.replace(new RegExp('class="stile( fehlt)?" data-sid="'+sid.replace(/[^\w-]/g, "")+'"'),
+      function(_, fehlt){
+        return 'class="stile'+(fehlt||"")+(allein?' allein':'')+'" data-sid="'+sid+'" data-tstriche="'+
+          (allein ? n+' · allein' : n)+'"';
+      });
+  }
+  return html.replace(marke, teamLeisteHtml(k, t) + marke);
+};
+
+const kopfzeileOhneTeam = kursKopfzeile;
+kursKopfzeile = function(k){
+  const html = kopfzeileOhneTeam(k);
+  if (!html || R.tab !== "sitzplan") return html;
+  const t = teamStandAktuell(k);
+  if (t && t.runde) return html;
+  const marke = '<button class="klein" data-a="anwesenheitDialog">Anwesenheit</button>';
+  return html.includes(marke) ? html.replace(marke, marke + '<button class="klein" data-a="teamStartDialog">Teamspiel</button>') : html;
+};
+
+function teamWocheHtml(k){
+  const w = MerkrTeamspiel.woche(MerkrTeamspiel.standVon(k), S.ereignisse, R.datum);
+  if (!w.runden) return '<p class="hinweis">Diese Woche noch keine Runde gespielt.</p>';
+  let h = '<p class="hinweis" style="margin-bottom:4px">Diese Woche: '+w.runden+(w.runden===1?' Runde':' Runden')+'</p>'+
+    '<table class="tab"><tr><th>Reihe</th><th>geschafft</th><th>Wochenpreis</th></tr>';
+  w.geschafft.forEach(function(n, i){
+    h += '<tr><td>'+teamName(i)+'</td><td>'+n+' von '+w.runden+'</td><td>'+(w.preis[i] ? 'ja' : '-')+'</td></tr>';
+  });
+  return h + '</table>';
+}
+
+function teamStartHtml(k){
+  const stand = MerkrTeamspiel.standVon(k);
+  return '<h2>Teamspiel starten</h2>'+
+    '<p>Jede Tischreihe ist ein Team. Jede Störung ist ein Strich für die Reihe, in der das Kind sitzt. '+
+    'Ab dem dritten Strich spielt ein Kind allein, sein Team ist dann geschützt.</p>'+
+    '<div class="grenzwahl"><span>Höchstens</span>'+
+    '<button class="klein" data-a="teamGrenze" data-id="-1">−</button><b>'+stand.grenze+'</b>'+
+    '<button class="klein" data-a="teamGrenze" data-id="1">+</button><span>Striche je Reihe</span></div>'+
+    teamWocheHtml(k)+
+    '<div class="zeile" style="margin-top:14px"><button class="primar" data-a="teamStart">Runde starten</button>'+
+    '<button data-a="modalZu">Abbrechen</button></div>';
+}
+
+function teamErgebnisHtml(k, runde, fertig){
+  const a = MerkrTeamspiel.auswertung(runde, S.ereignisse);
+  let h = '<h2>'+(fertig ? 'Runde beendet' : 'Runde beenden?')+'</h2><table class="tab"><tr><th>Reihe</th><th>Striche</th><th>Grenze '+runde.grenze+'</th></tr>';
+  a.striche.forEach(function(n, i){
+    h += '<tr><td>'+teamName(i)+'</td><td>'+n+'</td><td>'+(a.geschafft[i] ? 'geschafft' : 'nicht geschafft')+'</td></tr>';
+  });
+  h += '</table>';
+  if (a.allein.length)
+    h += '<p class="hinweis">Allein gespielt: '+a.allein.map(function(id){ const s = schuelerVon(id); return s ? esc(s.vorname) : "?"; }).join(", ")+'</p>';
+  if (fertig) return h + '<div class="abstand"></div>' + teamWocheHtml(k) +
+    '<div class="zeile" style="margin-top:14px"><button class="primar" data-a="teamBeamer">Für die Klasse zeigen</button>'+
+    '<button data-a="modalZu">Schließen</button></div>';
+  return h + '<div class="zeile" style="margin-top:14px"><button class="primar" data-a="teamEnde">Runde beenden</button>'+
+    '<button data-a="modalZu">Weiterspielen</button></div>';
+}
+
+/* Die Klassenansicht: was die Klasse sehen darf - Reihen und Striche, keine Namen.
+   Läuft keine Runde, zeigt sie das Ergebnis der letzten. */
+function teamBeamerZeichnen(){
+  let el = document.getElementById("teamBeamer");
+  if (!el){ el = document.createElement("div"); el.id = "teamBeamer"; document.body.appendChild(el); }
+  const k = kursVon(R.kursId);
+  const stand = k ? MerkrTeamspiel.standVon(k) : null;
+  const runde = stand ? (MerkrTeamspiel.laufendeRunde(stand) || stand.runden[stand.runden.length - 1]) : null;
+  if (!runde){ el.classList.remove("offen"); return; }
+  const laeuft = !runde.ende;
+  const a = MerkrTeamspiel.auswertung(runde, S.ereignisse);
+  let h = '<div class="bspalten">';
+  a.striche.forEach(function(n, i){
+    let striche = "";
+    for (let j = 1; j <= n; j++) striche += '<i'+(j > runde.grenze ? ' class="ueber"' : '')+'></i>';
+    const zustand = laeuft ? (n > runde.grenze ? ' drueber' : '') : (a.geschafft[i] ? ' geschafft' : ' drueber');
+    h += '<div class="bspalte'+zustand+'"><div class="bname">'+teamName(i)+'</div>'+
+      '<div class="bzahl">'+n+'</div><div class="bgrenze">von höchstens '+runde.grenze+'</div>'+
+      '<div class="bstriche">'+striche+'</div>'+
+      (laeuft
+        ? '<div class="bknoepfe"><button data-a="teamStrich" data-id="'+i+'">+ Strich</button>'+
+          ((runde.direkt[i] || 0) > 0 ? '<button data-a="teamStrichZurueck" data-id="'+i+'">−</button>' : '')+'</div>'
+        : '<div class="bergebnis">'+(a.geschafft[i] ? 'geschafft' : 'nicht geschafft')+'</div>')+
+      '</div>';
+  });
+  h += '</div><div class="bfuss"><button class="klein" data-a="teamBeamerZu">Zurück</button></div>';
+  el.innerHTML = h;
+  el.classList.add("offen");
+}
+function teamBeamerOffen(){
+  const el = document.getElementById("teamBeamer");
+  return !!(el && el.classList.contains("offen"));
+}
+
+document.addEventListener("click", function(ev){
+  const el = ev.target.closest("[data-a]");
+  if (!el) return;
+  const a = el.dataset.a;
+  if (a.indexOf("team") !== 0) return;
+  const k = kursVon(R.kursId);
+  if (!k) return;
+  const stand = MerkrTeamspiel.standVon(k);
+
+  if (a === "teamStartDialog") zeigeModal(teamStartHtml(k));
+  else if (a === "teamGrenze"){
+    stand.grenze = Math.max(0, Math.min(30, Number(stand.grenze) + Number(el.dataset.id)));
+    speichern(); zeigeModal(teamStartHtml(k));
+  }
+  else if (a === "teamStart"){
+    if (MerkrTeamspiel.laufendeRunde(stand)){ schliessePopover(); zeichne(); return; }
+    const st = ensureStunde(k.id, R.datum, R.block);
+    stand.runden.push(MerkrTeamspiel.neueRunde(uid(), R.datum, st.id, stand.grenze, new Date().toISOString()));
+    speichern(); schliessePopover(); zeichne();
+    toast("Teamspiel läuft, höchstens "+stand.grenze+" Striche je Reihe");
+  }
+  else if (a === "teamStrich" || a === "teamStrichZurueck"){
+    const runde = MerkrTeamspiel.laufendeRunde(stand);
+    if (!runde) return;
+    const i = Number(el.dataset.id);
+    if (a === "teamStrich") runde.direkt[i] = (runde.direkt[i] || 0) + 1;
+    else runde.direkt[i] = Math.max(0, (runde.direkt[i] || 0) - 1);
+    speichern();
+    if (teamBeamerOffen()) teamBeamerZeichnen(); else zeichne();
+    if (a === "teamStrich")
+      toast(teamName(i)+" · Strich", function(){ runde.direkt[i] = Math.max(0, (runde.direkt[i] || 0) - 1); speichern(); if (teamBeamerOffen()) teamBeamerZeichnen(); });
+  }
+  else if (a === "teamBeamer"){ schliessePopover(); teamBeamerZeichnen(); }
+  else if (a === "teamBeamerZu"){ document.getElementById("teamBeamer").classList.remove("offen"); zeichne(); }
+  else if (a === "teamEndeDialog"){
+    const runde = MerkrTeamspiel.laufendeRunde(stand);
+    if (runde) zeigeModal(teamErgebnisHtml(k, runde, false));
+  }
+  else if (a === "teamEnde"){
+    const runde = MerkrTeamspiel.laufendeRunde(stand);
+    if (!runde) return;
+    runde.ende = new Date().toISOString();
+    speichern(); zeichne();
+    zeigeModal(teamErgebnisHtml(k, runde, true));
+  }
+});
+
+/* Das Rückgängig im Toast entfernt die Störung aus S.ereignisse - die Klassenansicht
+   rechnet bei jedem Zeichnen neu, sie muss nur nachziehen, wenn sie offen ist. */
+const zeichneOhneBeamer = zeichne;
+zeichne = function(){
+  zeichneOhneBeamer();
+  if (teamBeamerOffen()) teamBeamerZeichnen();
+};
+
+zeichne();
+
 </script>
 </body>
 </html>

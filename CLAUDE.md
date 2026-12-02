@@ -139,6 +139,26 @@ ob merkr im Unterricht läuft. Offen zu klären, diese Woche (3 SP):
   `/api/stoffverteilung` klärt es; dann hier richtigstellen.
 
 
+## Teamspiel in der Übungsphase (seit 02.12.2026)
+
+Für die 8d, in der sich die Klasse in Übungsphasen hochschaukelt. Vorbild ist das Good Behavior
+Game: jede Tischreihe des Sitzplans ist ein Team, jede Störung in der Spielphase ein Strich für die
+Reihe, in der das Kind sitzt. Jedes Team mit höchstens der Grenze (Vorgabe 5) hat die Runde
+geschafft. Knopf "Teamspiel" in der Kopfzeile des Sitzplans.
+
+Notiert wird wie immer über das Popup, "Störung". Läuft eine Runde, bekommt die Notiz `rundeId` und
+`team` mit (Wrapper um `addEreignis`) - sie zählt also für das Team **und** wie bisher für die
+Mitarbeit. Das Team steht am Strich, nicht am Platz: wer später umgesetzt wird, nimmt nichts mit.
+Ab dem dritten Strich einer Runde spielt ein Kind allein (`PRO_KIND = 2`), damit niemand sein Team
+gezielt um den Preis bringt. Striche für eine ganze Reihe ohne bestimmtes Kind stehen in
+`runde.direkt`. Gespeichert in `kurs.teamspiel = {grenze, runden: [...]}`.
+
+Die Klassenansicht ist für den Beamer: drei Spalten, Zahl und Striche, keine Namen. Nach dem Ende
+zeigt sie "geschafft" je Reihe. Der Wochenstand (Preis für jede Reihe, die jede Runde der Woche
+geschafft hat) steht im Start- und im Ergebnisdialog. Gerechnet wird in `src/kern/teamspiel.js`
+(10 Tests). Im Browser mit erfundenen Daten geprüft, auf dem iPad nicht; ob Scriptable die
+Klassenansicht auf einen zweiten Bildschirm bringt oder nur spiegelt, ist ungeprüft.
+
 ## Abwesenheiten aus iServ (seit 04.11.2026)
 
 Vor der Stunde soll im iServ-Modul "Abwesenheiten" nachgesehen werden, wer abgemeldet ist. Das wurde
